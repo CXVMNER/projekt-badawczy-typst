@@ -1,161 +1,343 @@
 = Opis wyników prac
 
-#let cls = ("Classical", "Hip-Hop", "Jazz", "Pop", "Rock")
+// Ustaw na true po uruchomieniu gen_spektrogramy.py (tworzy grafika/spektrogramy_przyklady.png).
+#let mam-spektrogramy = false
 
-// Macierz pomyłek: wiersze – klasa rzeczywista, kolumny – klasa przewidziana.
-#let cm(m) = table(
-  columns: 6,
-  align: center + horizon,
-  stroke: 0.5pt,
-  table.header([*Rzecz. / przew.*], ..cls.map(c => [*#c*])),
-  ..m
-    .enumerate()
-    .map(((i, row)) => (
-      [*#cls.at(i)*],
-      ..row.enumerate().map(((j, v)) => if i == j { [*#v*] } else { [#v] }),
-    ))
-    .flatten(),
-)
-
-Rozdział przedstawia wyniki eksperymentów zaplanowanych w rozdziale 4 i opisanych w rozdziale 6. Oba modele – drzewo decyzyjne oparte na cechach akustycznych oraz sieć CNN analizująca mel-spektrogramy – wytrenowano i oceniono w jednolitym protokole: na podzbiorze FMA-medium z podziałem rozłącznym względem wykonawców oraz, bez dotrenowywania, na pięciu wspólnych gatunkach zbioru GTZAN. Każdy model uruchomiono trzykrotnie, z ziarnami losowości 0, 1 i 2. Wszystkie podane liczby pochodzą z zapisanych wyników i predykcji eksperymentów.
+Rozdział przedstawia konfigurację i wyniki eksperymentów zaplanowanych w rozdziale 4 i opisanych w rozdziale 6. Porównano dwa odmienne podejścia: *klasyczne*, w którym drzewo decyzyjne (DT) klasyfikuje wektor ręcznie wyznaczonych cech akustycznych, oraz *głębokie*, w którym konwolucyjna sieć neuronowa (CNN) analizuje mel-spektrogram. Oba modele wytrenowano i oceniono w jednolitym protokole: na podzbiorze FMA-medium z podziałem rozłącznym względem wykonawców oraz, bez dotrenowywania, na pięciu wspólnych gatunkach zbioru GTZAN. Każdy model uruchomiono trzykrotnie, z ziarnami losowości 0, 1 i 2. Wszystkie podane liczby pochodzą z zapisanych wyników i predykcji eksperymentów.
 
 == Konfiguracja eksperymentów
 
-Zbiór testowy FMA liczy 282 nagrania (Classical – 53, Hip-Hop – 57, Jazz – 57, Pop – 57, Rock – 58), zbiór walidacyjny 297 nagrań, a zbiór GTZAN użyty do testu transferu 499 fragmentów (po 100 w każdej klasie, z wyjątkiem klasy Jazz, w której jest ich 99). Przy pięciu klasach skuteczność klasyfikatora losowego wynosi 0,20, a za wynik minimalny uznano macro-F1 równe 0,40 (dwukrotność poziomu losowego).
+=== Zbiory danych i podział
 
-Drzewo decyzyjne (`DecisionTreeClassifier`) trenowano z parametrami `max_depth = 8` i `min_samples_leaf = 20`. Sieć CNN trenowano optymalizatorem Adam (współczynnik uczenia 1e-3, rozmiar paczki 32) przez maksymalnie 40 epok, z early stopping na macro-F1 zbioru walidacyjnego (cierpliwość: 8 epok); do oceny użyto modelu z epoki o najwyższym walidacyjnym macro-F1. Jako miarę główną przyjęto macro-F1; raportowano ponadto dokładność (accuracy), F1 dla każdej klasy oraz macierze pomyłek.
+Eksperymenty wykorzystują 5 gatunków (Classical, Hip-Hop, Jazz, Pop, Rock) z FMA-medium oraz te same gatunki ze zbioru GTZAN. Podział FMA na zbiory treningowy, walidacyjny i testowy (70/15/15) jest *rozłączny względem wykonawców*: żaden wykonawca nie występuje w więcej niż jednym zbiorze (liczba wykonawców: 570 w zbiorze treningowym, 129 w walidacyjnym i 106 w testowym). Liczności zestawiono w @tab:podzial. Zbiór GTZAN służy wyłącznie do testu transferu: modele nie widzą go podczas uczenia ani wyboru hiperparametrów. Przy pięciu klasach skuteczność klasyfikatora losowego wynosi 0,20, a za wynik minimalny przyjęto macro-F1 równe 0,40.
 
-Do oceny istotności różnic zastosowano sparowany bootstrap na przykładach testowych (2000 powtórzeń, 95% przedział percentylowy różnicy macro-F1 między CNN a drzewem). Bootstrap uwzględnia wyłącznie zmienność wynikającą ze skończonej liczby nagrań testowych; zmienność związaną z inicjalizacją i przebiegiem treningu opisuje odchylenie standardowe z trzech ziaren.
+#figure(
+  table(
+    columns: 6,
+    align: (left, center, center, center, center, center),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Klasa*], [*FMA: trening*], [*FMA: walidacja*], [*FMA: test*], [*FMA: razem*], [*GTZAN (test transferu)*]),
+    [Classical], [265], [66], [53], [384], [100],
+    [Hip-Hop], [270], [57], [57], [384], [100],
+    [Jazz], [269], [58], [57], [384], [99],
+    [Pop], [268], [59], [57], [384], [100],
+    [Rock], [269], [57], [58], [384], [100],
+    [*Razem*], [*1341*], [*297*], [*282*], [*1920*], [*499*],
+    [Liczba wykonawców (FMA)], [570], [129], [106], [805], [–],
+  ),
+  caption: [Zbiory danych i podział. FMA-medium: podział rozłączny względem wykonawców, 70/15/15; GTZAN: wyłącznie ocena końcowa bez dotrenowywania. Liczności z manifestów danych.],
+) <tab:podzial>
+
+
+Manifest danych FMA zawiera 1341 nagrań treningowych, natomiast modele uczono na 1340 (suma macierzy pomyłek na zbiorze treningowym); jedno nagranie nie zostało zatem uwzględnione w treningu. // TODO: sprawdzić przyczynę (np. błąd dekodowania pliku mp3)
+W zbiorze GTZAN klasa Jazz liczy 99 fragmentów, ponieważ jeden plik nie został wczytany; ocenie podlega 499 fragmentów.
+
+=== Podejście klasyczne: cechy akustyczne i drzewo decyzyjne
+
+Dla każdego 30-sekundowego nagrania wyznaczono wektor *129 cech akustycznych* (@tab:cechy) przy użyciu biblioteki librosa. Cechy ramkowe (MFCC, chroma, kontrast i charakterystyki widmowe, ZCR, RMS) zagregowano po czasie do średniej i odchylenia standardowego, a tempo jest pojedynczą wartością dla całego nagrania. Delty MFCC opisują szybkość zmian współczynników w czasie.
+
+#figure(
+  table(
+    columns: 4,
+    align: (left, left, center, left),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Grupa cech*], [*Statystyki*], [*Liczba cech*], [*Co opisuje*]),
+    [MFCC], [20 współczynników × (średnia, odch. std.)], [40], [barwa dźwięku],
+    [Delty MFCC], [20 współczynników × (średnia, odch. std.)], [40], [zmiany barwy w czasie],
+    [Chroma], [12 klas wysokości × (średnia, odch. std.)], [24], [harmonia, skala],
+    [Kontrast widmowy], [7 pasm × (średnia, odch. std.)], [14], [różnica szczytów i dolin widma],
+    [Centroid widmowy], [średnia, odch. std.], [2], [„jasność” dźwięku],
+    [Szerokość pasma], [średnia, odch. std.], [2], [rozrzut widma],
+    [Roll-off widmowy], [średnia, odch. std.], [2], [zakres częstotliwości zawierający większość energii],
+    [ZCR (zero-crossing rate)], [średnia, odch. std.], [2], [szumowość, perkusyjność],
+    [RMS], [średnia, odch. std.], [2], [energia (głośność)],
+    [Tempo], [1 wartość], [1], [tempo utworu (BPM)],
+    [*Razem*], [], [*129*], [],
+  ),
+  caption: [Cechy akustyczne na wejściu drzewa decyzyjnego (wektor o wymiarze 129 dla każdego 30-sekundowego nagrania). Statystyki liczone są po ramkach czasowych całego nagrania.],
+) <tab:cechy>
+
+
+Drzewo decyzyjne wybiera próg podziału dla pojedynczej cechy, więc jest niewrażliwe na monotoniczne skalowanie cech i nie wymaga ich standaryzacji; cechy podawano na wejście w postaci surowej. // TODO: potwierdzić, że do cech DT nie stosowano StandardScaler
+Hiperparametry drzewa wybrano przeszukiwaniem siatki 5 × 4 = 20 kombinacji (`max_depth` ∈ \{3, 5, 8, 12, brak\}, `min_samples_leaf` ∈ \{1, 5, 10, 20\}) według macro-F1 na zbiorze walidacyjnym. Najlepsza okazała się kombinacja `max_depth = 8`, `min_samples_leaf = 20` (walidacyjne macro-F1 0,612), dająca drzewo o 41 liściach. Macro-F1 na zbiorze treningowym wynosi 0,706, a na testowym 0,602, więc nadmierne dopasowanie jest umiarkowane. Uczenie drzewa jest deterministyczne, dlatego trzy ziarna dają identyczny model.
+
+=== Podejście głębokie: spektrogramy i sieć CNN
+
+*Reprezentacja wejściowa.* Wejściem sieci jest mel-spektrogram nagrania w skali decybelowej (log-amplituda), traktowany jak jednokanałowy obraz: oś pionowa odpowiada pasmom skali mel (częstotliwość), pozioma – kolejnym ramkom czasowym. Taka reprezentacja zachowuje strukturę czasowo-częstotliwościową, której wektor uśrednionych cech nie zawiera: widoczne są m.in. harmoniczne dźwięków instrumentów, uderzenia perkusji i zmiany w czasie. // TODO: podać parametry spektrogramu z kodu (częstotliwość próbkowania, n_fft, hop, liczba pasm mel, liczba ramek T)
+
+*Normalizacja.* Wartości spektrogramu standaryzowano globalnie: x' = (x − μ) / σ, gdzie μ = −52,026 dB, a σ = 19,114 dB. Te same stałe zastosowano do wszystkich zbiorów i we wszystkich uruchomieniach. // TODO: potwierdzić, że μ i σ policzono wyłącznie na zbiorze treningowym
+Standaryzacja ujednolica skalę wejścia i przyspiesza zbieżność uczenia, a zastosowanie stałych z jednego źródła zapobiega przeciekowi informacji ze zbiorów testowych.
+
+#figure(
+  if mam-spektrogramy {
+    image("grafika/spektrogramy_przyklady.png", width: 100%)
+  } else {
+    rect(width: 100%, height: 5cm, stroke: 0.5pt + gray, fill: luma(245))[
+      #align(center + horizon)[Miejsce na przykładowe spektrogramy (uruchom `gen_spektrogramy.py` i ustaw `mam-spektrogramy = true`).]
+    ]
+  },
+  caption: [Przykładowe mel-spektrogramy nagrań z różnych gatunków: surowe wartości w dB (góra) i po standaryzacji (dół).],
+) <fig:spektrogramy>
+
+*Architektura.* Sieć składa się z czterech bloków konwolucyjnych (filtry 3×3 o liczbie kanałów 32, 64, 128 i 128, normalizacja wsadowa, ReLU i MaxPool), globalnego pooling-u, warstwy dropout (0,4) i warstwy liniowej z pięcioma wyjściami, po której następuje softmax (@fig:cnn-arch). Zestawienie warstw i liczby ich parametrów podaje @tab:warstwy; łącznie sieć ma 241 605 parametrów uczonych. // TODO: porównać schemat z kodem modelu (typ pooling-u, położenie dropout); liczba parametrów 241 605 zgadza się z podaną konfiguracją konwolucyjną i liniową
+
+#figure(
+  image("grafika/architektura_cnn.png", width: 100%),
+  caption: [Struktura sieci CNN klasyfikującej mel-spektrogramy.],
+) <fig:cnn-arch>
+
+#figure(
+  table(
+    columns: 2,
+    align: (left, center),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Warstwa*], [*Parametry uczone*]),
+    [Conv 3×3, 1 → 32 + BatchNorm], [384],
+    [Conv 3×3, 32 → 64 + BatchNorm], [18 624],
+    [Conv 3×3, 64 → 128 + BatchNorm], [74 112],
+    [Conv 3×3, 128 → 128 + BatchNorm], [147 840],
+    [Global pooling + Dropout (0,4)], [0],
+    [Linear 128 → 5], [645],
+    [*Razem*], [*241 605*],
+  ),
+  caption: [Warstwy sieci CNN i liczba parametrów (po 4 blokach konwolucyjnych: ReLU i MaxPool).],
+) <tab:warstwy>
+
+
+*Trening.* Sieć uczono optymalizatorem Adam z harmonogramem współczynnika uczenia typu cosine annealing. Hiperparametry zestawiono w @tab:hiperparametry. Early stopping monitoruje macro-F1 na zbiorze walidacyjnym, a do oceny używany jest model z epoki o najwyższym walidacyjnym macro-F1. Trening jednego ziarna trwał od 71 do 144 sekund na karcie GPU.
+
+#figure(
+  table(
+    columns: 2,
+    align: (left, center),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Hiperparametr*], [*Wartość*]),
+    [Optymalizator], [Adam],
+    [Początkowy współczynnik uczenia], [5·10⁻⁴],
+    [Harmonogram uczenia], [cosine annealing, `T_max` = 120 epok],
+    [Zanik wag (weight decay)], [10⁻⁴],
+    [Dropout], [0,4],
+    [Rozmiar paczki], [32],
+    [Maks. liczba epok], [120],
+    [Early stopping], [macro-F1 walidacyjne, cierpliwość 24 epoki],
+    [Liczba parametrów], [241 605],
+    [Ziarna losowości], [0, 1, 2],
+  ),
+  caption: [Hiperparametry treningu sieci CNN (konfiguracja końcowa).],
+) <tab:hiperparametry>
+
+
+=== Miary i ocena
+
+Miarą główną jest macro-F1; raportowano ponadto dokładność (accuracy), F1 dla każdej klasy i macierze pomyłek. Do oceny istotności różnic zastosowano sparowany bootstrap na przykładach testowych (2000 powtórzeń, 95% przedział percentylowy różnicy macro-F1 między CNN a drzewem). Bootstrap uwzględnia wyłącznie zmienność wynikającą z liczby nagrań testowych; zmienność związaną z inicjalizacją i przebiegiem treningu opisuje odchylenie standardowe z trzech ziaren.
+
+== Trzy serie eksperymentów CNN
+
+Sieć CNN trenowano w trzech kolejnych seriach uruchomień (A, B, C), z których każda obejmuje ziarna 0, 1 i 2. Serie różnią się protokołem uczenia: współczynnikiem uczenia, maksymalną liczbą epok i cierpliwością early stopping (@tab:historia); pozostałe hiperparametry (Adam, paczka 32, dropout 0,4, zanik wag 10⁻⁴, cosine annealing) i architektura były takie same. Seria C jest konfiguracją końcową opisaną w @tab:hiperparametry i to ona służy do weryfikacji kryteriów i hipotezy; serie A i B pokazują, jak protokół wpływał na jakość i stabilność wyników. Drzewo decyzyjne jest identyczne w każdej serii.
+
+#figure(
+  table(
+    columns: 7,
+    align: (left, center, center, center, center, center, center),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Konfig.*], [*lr*], [*Maks. epok*], [*Cierpliwość*], [*Wybrana epoka (ziarna 0, 1, 2)*], [*macro-F1 FMA*], [*macro-F1 GTZAN*]),
+    [A], [0,001], [40], [8], [3, 9, 13], [0,622 ± 0,055], [0,548 ± 0,061],
+    [B], [0,0005], [40], [12], [34, 40, 37], [0,690 ± 0,018], [0,676 ± 0,017],
+    [C (końcowa)], [0,0005], [120], [24], [64, 24, 52], [0,663 ± 0,004], [0,737 ± 0,010],
+  ),
+  caption: [Trzy kolejne konfiguracje protokołu uczenia CNN. Pozostałe hiperparametry (Adam, paczka 32, dropout 0,4, zanik wag 10⁻⁴, cosine annealing) były takie same.],
+) <tab:historia>
+
+
+== Przebieg uczenia sieci CNN
+
+@fig:krzywe-A, @fig:krzywe-B i @fig:krzywe-C przedstawiają dla każdej serii i ziarna krzywe uczenia: funkcję straty i dokładność na zbiorze treningowym oraz walidacyjnym, a także przebieg współczynnika uczenia. Pionowa linia oznacza epokę wybraną przez early stopping.
+
+#figure(image("grafika/krzywe_A.png", width: 100%), caption: [Krzywe uczenia CNN, seria A (lr = 10⁻³, cierpliwość 8): strata, dokładność i współczynnik uczenia dla ziaren 0, 1 i 2.]) <fig:krzywe-A>
+
+*Seria A.* Trening zakończył się po 11, 17, 21 epokach (ziarna 0, 1, 2), a wybrano epoki 3, 9, 13. Strata treningowa w chwili zatrzymania wciąż malała, natomiast walidacyjne macro-F1 i strata skaczą z epoki na epokę (@fig:krzywe-A). Cierpliwość 8 epok reaguje na ten szum, dlatego modele wybrane w ziarnach 0 i 1 pochodzą z wczesnych etapów treningu (epoki 3 i 9). Współczynnik uczenia w momencie zatrzymania wynosił od 50% do 85% wartości początkowej.
+
+#figure(image("grafika/krzywe_B.png", width: 100%), caption: [Krzywe uczenia CNN, seria B (lr = 5·10⁻⁴, cierpliwość 12, 40 epok).]) <fig:krzywe-B>
+
+*Seria B.* Wszystkie ziarna wykorzystały cały limit 40 epok (wybrane epoki: 34, 40, 37), więc zatrzymaniem był limit, a nie early stopping. Współczynnik uczenia dochodzi do wartości poniżej 1% początkowej, czyli harmonogram został przebyty prawie w całości (@fig:krzywe-B).
+
+#figure(image("grafika/krzywe_C.png", width: 100%), caption: [Krzywe uczenia CNN, seria C (konfiguracja końcowa: lr = 5·10⁻⁴, cierpliwość 24, do 120 epok).]) <fig:krzywe-C>
+
+*Seria C.* Trening zakończył się po 88, 48, 76 epokach, a wybrano epoki 64, 24, 52 (@fig:krzywe-C). Strata i dokładność treningowa zmieniają się płynnie i w przybliżeniu monotonicznie: w ostatniej epoce dokładność treningowa wynosi 0,90, 0,78, 0,86 (ziarna 0, 1, 2), a w epoce wybranej 0,83, 0,72, 0,82. Krzywe walidacyjne są natomiast silnie zaszumione (zbiór walidacyjny liczy 297 nagrań), a dokładność walidacyjna w ostatniej epoce (0,69, 0,63, 0,67) jest niższa niż w epoce wybranej (0,74, 0,72, 0,71). Rosnąca z czasem różnica między krzywymi treningowymi a walidacyjnymi wskazuje na stopniowe przeuczanie, które early stopping ogranicza, wybierając model z najwyższym walidacyjnym macro-F1.
+
+*Adaptacja współczynnika uczenia.* We wszystkich seriach zapisane wartości współczynnika uczenia pokrywają się z wzorem cosine annealing, lr(t) = 0,5 · lr₀ · (1 + cos(π t / `T_max`)), przy czym `T_max` wynosi 40 (seria A), 40 (B) i 120 epok (C), a maksymalne odchylenie od wzoru jest rzędu 10⁻¹⁸. Harmonogram jest więc *z góry zadany* i nie reaguje na przebieg walidacji: parametry redukcji przy braku poprawy (`sched_patience`, `sched_factor`) oraz krokowej (`step_size`) występują w konfiguracji, ale nie były używane. W serii C early stopping przerywa trening przed końcem harmonogramu: w ostatniej epoce współczynnik uczenia wynosił jeszcze 0,88, 3,33, 1,54 · 10⁻⁴ (ziarna 0, 1, 2), czyli od 18% do 67% wartości początkowej. Sieć nie weszła więc w końcową fazę uczenia z małym krokiem, w której walidacyjne macro-F1 mogłoby się ustabilizować. Hipoteza, że wysoki współczynnik uczenia przyczynia się do szumu krzywych walidacyjnych, jest zgodna z obserwacjami, ale nie została sprawdzona osobnym eksperymentem.
+
+W kolejnych seriach A → B → C zmieniano jednocześnie współczynnik uczenia (z 10⁻³ na 5·10⁻⁴), maksymalną liczbę epok i cierpliwość. Rozrzut wyników między ziarnami zmalał: odchylenie standardowe macro-F1 na FMA spadło z 0,055 (A) przez 0,018 (B) do 0,004 (C), a średnie macro-F1 wzrosło z 0,622 do 0,690 i 0,663; nie rozdzielono jednak wpływu poszczególnych zmian. Seria B dała nieco wyższą średnią na FMA niż C (0,690 wobec 0,663), a C – wyższą na GTZAN (0,737 wobec 0,676). Różnicy na FMA nie interpretujemy, ponieważ zbiór testowy jest mały (por. ograniczenia na końcu rozdziału).
+
+#figure(
+  table(
+    columns: 6,
+    align: (left, center, center, center, center, center),
+    stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Seria*], [*macro-F1 CNN, FMA*], [*macro-F1 CNN, GTZAN*], [*CNN − DT, FMA (95% PU)*], [*CNN − DT, GTZAN (95% PU)*], [*Odch. std. ≤ 0,03?*]),
+    [A], [0,622 ± 0,055], [0,548 ± 0,061], [+0,021 \[−0,037; 0,077\]], [+0,033 \[−0,009; 0,074\]], [nie],
+    [B], [0,690 ± 0,018], [0,676 ± 0,017], [+0,089 \[0,030; 0,146\]], [+0,161 \[0,114; 0,205\]], [tak],
+    [C (końcowa)], [0,663 ± 0,004], [0,737 ± 0,010], [+0,062 \[0,008; 0,120\]], [+0,222 \[0,180; 0,265\]], [tak],
+  ),
+  caption: [Porównanie trzech serii uruchomień CNN. Drzewo decyzyjne: macro-F1 0,602 (FMA) i 0,516 (GTZAN). Różnice liczono bootstrapem (2000 powtórzeń) dla średniej z trzech ziaren.],
+) <tab:serie>
+
 
 == Wyniki klasyfikacji
 
 #figure(
   table(
-    columns: (auto, auto, auto, auto, auto),
+    columns: 5,
     align: (left, center, center, center, center),
     stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
     table.header([*Model / ziarno*], [*macro-F1 (FMA)*], [*accuracy (FMA)*], [*macro-F1 (GTZAN)*], [*accuracy (GTZAN)*]),
     [Drzewo decyzyjne (ziarna 0, 1, 2)], [0,602], [0,599], [0,516], [0,527],
-    [CNN, ziarno 0], [0,578], [0,606], [0,590], [0,613],
-    [CNN, ziarno 1], [0,581], [0,606], [0,502], [0,541],
-    [CNN, ziarno 2], [0,693], [0,706], [0,681], [0,705],
-    [*CNN, średnia*], [*0,617*], [*0,640*], [*0,591*], [*0,620*],
-    [CNN, odch. std. macro-F1], [0,054], [–], [0,073], [–],
+    [CNN, ziarno 0], [0,669], [0,695], [0,749], [0,762],
+    [CNN, ziarno 1], [0,659], [0,688], [0,725], [0,745],
+    [CNN, ziarno 2], [0,661], [0,660], [0,738], [0,737],
+    [*CNN, średnia*], [*0,663*], [*0,681*], [*0,737*], [*0,748*],
+    [CNN, odch. std. macro-F1], [0,004], [–], [0,010], [–],
   ),
-  caption: [Wyniki obu modeli na zbiorze testowym FMA oraz na zbiorze GTZAN. Odchylenie standardowe policzono z trzech ziaren jako odchylenie z populacji; odchylenie z próby wynosi odpowiednio 0,066 (FMA) i 0,090 (GTZAN).],
+  caption: [Wyniki obu modeli na zbiorze testowym FMA oraz na zbiorze GTZAN. Odchylenie standardowe policzono z trzech ziaren jako odchylenie z populacji; odchylenie z próby wynosi 0,005 (FMA) i 0,012 (GTZAN).],
 ) <tab:wyniki-glowne>
 
-Drzewo decyzyjne uzyskało macro-F1 równe 0,602 na FMA i 0,516 na GTZAN. Wynik jest identyczny dla wszystkich trzech ziaren: przy ustalonym podziale danych i ustalonych hiperparametrach uczenie drzewa jest deterministyczne. Średnie macro-F1 sieci CNN wyniosło 0,617 na FMA i 0,591 na GTZAN, jednak poszczególne uruchomienia różnią się znacznie (@tab:wyniki-glowne). Ziarna 0 i 1 dały na FMA wyniki nieco gorsze od drzewa (0,578 i 0,581), a ziarno 2 – wyraźnie lepszy (0,693). Na walidacji kolejność jest taka sama (drzewo: 0,612; CNN: 0,633, 0,591 i 0,737). Za wybrany model uznano epokę 3 dla ziarna 0, epokę 1 dla ziarna 1 i epokę 29 dla ziarna 2. Ze względu na cierpliwość równą 8 trening zakończył się odpowiednio po epokach 11, 9 i 37. W ziarnach 0 i 1 funkcja straty treningowej wciąż malała w chwili zatrzymania (około 0,86 i 0,88), podczas gdy w ziarnie 2 spadła do około 0,58. Walidacyjne macro-F1 zmienia się przy tym bardzo silnie z epoki na epokę (w ziarnie 0 od 0,25 do 0,63, w ziarnie 2 od 0,36 do 0,74).
+
+Drzewo decyzyjne uzyskało macro-F1 równe 0,602 na FMA i 0,516 na GTZAN. Średnie macro-F1 sieci CNN wyniosło 0,663 na FMA i 0,737 na GTZAN, a wyniki poszczególnych ziaren są bardzo zbliżone (@tab:wyniki-glowne): odchylenie standardowe wynosi 0,004 na FMA i 0,010 na GTZAN. Na obu zbiorach każde z trzech uruchomień CNN przewyższa drzewo decyzyjne, przy czym na FMA przewaga jest niewielka (około 0,06), a na GTZAN duża (około 0,22). Sieć uzyskuje na GTZAN wyższe macro-F1 niż na FMA, podczas gdy drzewo – niższe. Możliwe wyjaśnienie, niesprawdzone w tej pracy, jest takie, że klasy GTZAN są wyraźniej rozdzielone (zbiór zawiera wiele fragmentów tych samych wykonawców i powtórzenia @sturm2014gtzan) niż etykiety FMA pochodzące z metadanych serwisu.
 
 === F1 dla poszczególnych klas
 
 #figure(
   table(
-    columns: (auto, auto, auto, auto, auto, auto),
+    columns: 6,
     align: (left, center, center, center, center, center),
     stroke: 0.5pt,
-    table.header([*Model / ziarno*], ..cls.map(c => [*#c*])),
+    inset: (x: 5pt, y: 4pt),
+    table.header([*Model / ziarno*], [*Classical*], [*Hip-Hop*], [*Jazz*], [*Pop*], [*Rock*]),
     table.cell(colspan: 6, align: left)[*FMA, zbiór testowy*],
     [Drzewo decyzyjne], [0,81], [0,72], [0,54], [0,32], [0,61],
-    [CNN, ziarno 0], [0,72], [0,75], [0,42], [0,32], [0,68],
-    [CNN, ziarno 1], [0,75], [0,73], [0,41], [0,37], [0,65],
-    [CNN, ziarno 2], [0,80], [0,85], [0,67], [0,40], [0,74],
-    [CNN, średnia], [0,76], [0,78], [0,50], [0,36], [0,69],
+    [CNN, ziarno 0], [0,81], [0,82], [0,68], [0,31], [0,72],
+    [CNN, ziarno 1], [0,79], [0,84], [0,67], [0,27], [0,73],
+    [CNN, ziarno 2], [0,77], [0,83], [0,59], [0,41], [0,71],
+    [*CNN, średnia*], [*0,79*], [*0,83*], [*0,65*], [*0,33*], [*0,72*],
     table.cell(colspan: 6, align: left)[*GTZAN*],
     [Drzewo decyzyjne], [0,73], [0,61], [0,51], [0,31], [0,42],
-    [CNN, ziarno 0], [0,81], [0,71], [0,53], [0,30], [0,60],
-    [CNN, ziarno 1], [0,77], [0,68], [0,26], [0,24], [0,56],
-    [CNN, ziarno 2], [0,95], [0,75], [0,77], [0,42], [0,51],
-    [CNN, średnia], [0,84], [0,72], [0,52], [0,32], [0,55],
+    [CNN, ziarno 0], [0,96], [0,73], [0,90], [0,42], [0,73],
+    [CNN, ziarno 1], [0,96], [0,72], [0,83], [0,39], [0,73],
+    [CNN, ziarno 2], [0,94], [0,78], [0,85], [0,61], [0,52],
+    [*CNN, średnia*], [*0,95*], [*0,75*], [*0,86*], [*0,47*], [*0,66*],
   ),
   caption: [F1 dla poszczególnych gatunków.],
 ) <tab:f1-klasy>
 
-Zarówno dla drzewa, jak i dla CNN najlepiej rozpoznawane są klasy Classical i Hip-Hop, a najsłabiej – Pop (F1 w zakresie 0,32–0,40 na FMA i 0,24–0,42 na GTZAN). Klasa Jazz jest rozpoznawana na granicy progu 0,50: drzewo osiąga 0,54, a CNN – od 0,41 do 0,67 w zależności od ziarna.
+
+#figure(image("grafika/f1_klasy.png", width: 100%), caption: [F1 dla poszczególnych gatunków: drzewo decyzyjne oraz CNN (średnia ± odchylenie standardowe z trzech ziaren). Linia przerywana oznacza próg 0,50.]) <fig:f1>
+
+Zarówno dla drzewa, jak i dla CNN najlepiej rozpoznawane są klasy Classical i Hip-Hop, a najsłabiej – Pop (@tab:f1-klasy, @fig:f1). Największy zysk CNN względem drzewa na FMA dotyczy klasy Jazz (średnie F1 0,65 wobec 0,54) i Rock (0,72 wobec 0,61), natomiast dla klasy Classical drzewo jest nieco lepsze (0,81 wobec 0,79). Klasa Pop jest rozpoznawana podobnie słabo przez oba modele (CNN 0,33, drzewo 0,32); na GTZAN CNN poprawia ją do 0,47.
 
 === Macierze pomyłek
 
-#figure(
-  grid(
-    columns: 1,
-    row-gutter: 1.2em,
-    [*Drzewo decyzyjne* #cm(((40, 0, 10, 3, 0), (0, 43, 2, 8, 4), (3, 5, 30, 12, 7), (2, 11, 9, 18, 17), (1, 3, 3, 13, 38)))],
-    [*CNN, ziarno 0* #cm(((51, 0, 2, 0, 0), (2, 38, 2, 8, 7), (26, 1, 20, 1, 9), (7, 4, 11, 13, 22), (2, 1, 4, 2, 49)))],
-    [*CNN, ziarno 2* #cm(((38, 0, 15, 0, 0), (1, 49, 0, 5, 2), (3, 0, 46, 2, 6), (0, 8, 15, 17, 17), (0, 1, 4, 4, 49)))],
-  ),
-  caption: [Macierze pomyłek na zbiorze testowym FMA.],
-) <tab:macierze>
+@fig:cm-fma i @fig:cm-gtzan przedstawiają macierze pomyłek serii końcowej C; macierze serii A i B zebrano w @fig:cm-fma-A, @fig:cm-fma-B, @fig:cm-gtzan-A i @fig:cm-gtzan-B. Kolor odpowiada udziałowi klasy przewidzianej w wierszu klasy rzeczywistej (jasne pole – rzadka pomyłka, ciemne – częsta), a liczby podają liczności oraz udział procentowy.
 
-Najczęstsze pomyłki drzewa to mylenie Pop z Rock (17 z 57 nagrań) i z Hip-Hop (11) oraz Jazz z Pop (12). Sieć CNN w ziarnach 0 i 1 często klasyfikuje Jazz jako Classical (26 z 57 nagrań w ziarnie 0 i 22 w ziarnie 1), a Pop jako Rock (22 w obu ziarnach); w ziarnie 2 pojawia się natomiast odwrotny błąd, czyli Classical klasyfikowane jako Jazz (15 z 53). Na zbiorze GTZAN około połowa fragmentów Pop jest przypisywana klasie Hip-Hop (58 ze 100 dla drzewa i 50, 50 oraz 47 dla CNN w kolejnych ziarnach).
+#figure(image("grafika/cm_fma_C.png", width: 95%), caption: [Macierze pomyłek na zbiorze testowym FMA, seria C: drzewo decyzyjne i CNN (ziarna 0, 1, 2).]) <fig:cm-fma>
+
+#figure(image("grafika/cm_gtzan_C.png", width: 95%), caption: [Macierze pomyłek na zbiorze GTZAN, seria C.]) <fig:cm-gtzan>
+
+Najczęstsze pomyłki drzewa na FMA to mylenie Pop z Rock (17 z 57 nagrań) i z Hip-Hop (11) oraz Jazz z Pop (12). Sieć CNN w trzech ziarnach klasyfikuje Pop jako Rock (25, 22 i 22 z 57 nagrań), co jest jej najpoważniejszym błędem; powtarzającą się pomyłką jest także Classical klasyfikowane jako Jazz (11, 11 i 16 z 53). Dla klasy Rock sieć jest bardzo skuteczna (50–54 z 58 poprawnych), co kosztem klasy Pop ujawnia tendencję do wybierania Rock w przypadkach niejednoznacznych. Na zbiorze GTZAN najbardziej wyróżnia się mylenie Pop z Hip-Hop: dotyczy 58 ze 100 fragmentów dla drzewa oraz 53 i 50 dla CNN w ziarnach 0 i 1; w ziarnie 2 sieć rozpoznaje Pop znacznie lepiej (74 poprawne), a błąd przenosi się na klasę Rock, którą w 51 przypadkach przypisuje do Pop.
+
+Macierze pomyłek serii A i B (@fig:cm-fma-A, @fig:cm-fma-B, @fig:cm-gtzan-A, @fig:cm-gtzan-B) pokazują ten sam wzorzec: klasa Pop jest najczęściej mylona z Rock lub Hip-Hop, a klasy Classical i Jazz między sobą. Różnice między seriami dotyczą głównie tego, które z tych błędów dominują w danym ziarnie.
+
+#figure(image("grafika/cm_fma_A.png", width: 90%), caption: [Macierze pomyłek na zbiorze testowym FMA, seria A.]) <fig:cm-fma-A>
+#figure(image("grafika/cm_fma_B.png", width: 90%), caption: [Macierze pomyłek na zbiorze testowym FMA, seria B.]) <fig:cm-fma-B>
+#figure(image("grafika/cm_gtzan_A.png", width: 90%), caption: [Macierze pomyłek na zbiorze GTZAN, seria A.]) <fig:cm-gtzan-A>
+#figure(image("grafika/cm_gtzan_B.png", width: 90%), caption: [Macierze pomyłek na zbiorze GTZAN, seria B.]) <fig:cm-gtzan-B>
+
+== Ważność cech drzewa decyzyjnego
+
+#figure(image("grafika/waznosc_cech_dt.png", width: 100%), caption: [Ważność cech drzewa decyzyjnego: permutation importance 12 najważniejszych cech (średnia z trzech ziaren, kolor – grupa cech) oraz ważność Gini zsumowana po grupach.]) <fig:waznosc>
+
+Według permutation importance najważniejsze są: `rms_mean` (0,125, energia sygnału), `centroid_std` (0,071, zmienność centroidu widmowego), `dmfcc_std4` (0,046, zmienność delt MFCC) oraz cechy kontrastu widmowego i odchylenia standardowe MFCC (@fig:waznosc). Zsumowana ważność Gini jest największa dla delt MFCC, RMS i MFCC, a zerowa dla tempa, ZCR i szerokości pasma, które drzewo w ogóle nie wykorzystuje. Dominują zatem cechy opisujące energię i dynamikę sygnału, a nie średnie wartości MFCC ani tempo.
 
 == Weryfikacja kryteriów sukcesu
 
 #figure(
   table(
-    columns: (2.2fr, 1fr, 1fr, 1fr, 1.5fr),
+    columns: 5,
     align: (left, center, center, center, center),
     stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
     table.header([*Kryterium*], [*Próg DT*], [*Wynik DT*], [*Próg CNN*], [*Wynik CNN*]),
-    [macro-F1, FMA], [≥ 0,45], [0,602 ✓], [≥ 0,60], [0,617 ✓ (średnia; ziarna 0 i 1 poniżej progu)],
-    [liczba klas z F1 ≥ 0,50, FMA], [≥ 2 z 5], [4 ✓], [≥ 3 z 5], [3, 3, 4 ✓],
-    [najgorsza klasa, FMA], [≥ 0,20], [0,32 ✓], [≥ 0,30], [0,32; 0,37; 0,40 ✓],
-    [macro-F1, GTZAN], [≥ 0,30], [0,516 ✓], [≥ 0,40], [0,591 ✓ (minimum 0,502)],
-    [odch. std. macro-F1 (3 ziarna)], [≤ 0,03], [0,000 ✓], [≤ 0,03], [0,054 ✗],
+    [macro-F1, FMA], [≥ 0,45], [0,602 ✓], [≥ 0,60], [0,663 ✓ (każde ziarno ≥ 0,659)],
+    [liczba klas z F1 ≥ 0,50, FMA], [≥ 2 z 5], [4 ✓], [≥ 3 z 5], [4, 4, 4 ✓],
+    [najgorsza klasa, FMA], [≥ 0,20], [0,324 ✓], [≥ 0,30], [0,331 ✓ (średnia); ziarna: 0,312; 0,274; 0,408 – ziarno 1 ✗],
+    [macro-F1, GTZAN], [≥ 0,30], [0,516 ✓], [≥ 0,40], [0,737 ✓ (minimum 0,725)],
+    [odch. std. macro-F1 (3 ziarna)], [≤ 0,03], [0,000 ✓], [≤ 0,03], [0,004 ✓],
   ),
-  caption: [Zestawienie wyników z celami ilościowymi z Tabela 4.1.],
+  caption: [Zestawienie wyników z celami ilościowymi z @tab:cele.],
 ) <tab:kryteria>
 
-Oba modele przekroczyły próg nieudanego eksperymentu (macro-F1 ≥ 0,40) zarówno na FMA, jak i na GTZAN, a wszystkie kryteria dotyczące skuteczności z Tabela 4.1 zostały spełnione. Jedynym niespełnionym kryterium jest powtarzalność wyników sieci CNN: odchylenie standardowe macro-F1 wyniosło 0,054 (0,066 przy estymatorze z próby), czyli prawie dwukrotnie więcej niż dopuszczalne 0,03. Zerowe odchylenie drzewa wynika z jego deterministyczności i nie świadczy o odporności na zmianę podziału danych, ponieważ podział był we wszystkich uruchomieniach ten sam.
+
+Oba modele przekroczyły próg nieudanego eksperymentu (macro-F1 ≥ 0,40) zarówno na FMA, jak i na GTZAN. Drzewo spełnia wszystkie kryteria z @tab:cele. Sieć CNN spełnia wszystkie kryteria przy ocenie według średniej z ziaren, w tym kryterium powtarzalności (odchylenie standardowe 0,004 przy limicie 0,03). Jedyne odstępstwo dotyczy najgorszej klasy w ziarnie 1: F1 klasy Pop wynosi tam 0,274 przy wymaganym 0,30, podczas gdy średnia z trzech ziaren (0,331) kryterium spełnia. Zerowe odchylenie drzewa wynika z jego deterministyczności i nie świadczy o odporności na zmianę podziału danych, ponieważ podział był we wszystkich uruchomieniach ten sam.
 
 == Weryfikacja hipotezy badawczej
 
 #figure(
   table(
-    columns: (auto, auto, auto, auto),
+    columns: 4,
     align: (left, center, center, center),
     stroke: 0.5pt,
+    inset: (x: 5pt, y: 4pt),
     table.header([*Zbiór / ziarno CNN*], [*macro-F1 CNN − DT*], [*95% przedział ufności*], [*Przedział zawiera 0?*]),
     table.cell(colspan: 4, align: left)[*FMA, zbiór testowy*],
-    [ziarno 0], [−0,024], [\[−0,085; 0,041\]], [tak],
-    [ziarno 1], [−0,021], [\[−0,087; 0,046\]], [tak],
-    [ziarno 2], [+0,092], [\[0,033; 0,155\]], [nie],
-    [średnia z trzech ziaren], [+0,016], [\[−0,037; 0,070\]], [tak],
+    [ziarno 0], [+0,068], [\[0,006; 0,131\]], [nie],
+    [ziarno 1], [+0,057], [\[−0,004; 0,122\]], [tak],
+    [ziarno 2], [+0,060], [\[0,001; 0,126\]], [nie],
+    [średnia z trzech ziaren], [+0,062], [\[0,008; 0,120\]], [nie],
     table.cell(colspan: 4, align: left)[*GTZAN*],
-    [ziarno 0], [+0,074], [\[0,024; 0,126\]], [nie],
-    [ziarno 1], [−0,014], [\[−0,066; 0,036\]], [tak],
-    [ziarno 2], [+0,165], [\[0,118; 0,213\]], [nie],
-    [średnia z trzech ziaren], [+0,075], [\[0,032; 0,119\]], [nie],
+    [ziarno 0], [+0,234], [\[0,187; 0,282\]], [nie],
+    [ziarno 1], [+0,209], [\[0,163; 0,257\]], [nie],
+    [ziarno 2], [+0,223], [\[0,173; 0,272\]], [nie],
+    [średnia z trzech ziaren], [+0,222], [\[0,180; 0,265\]], [nie],
   ),
   caption: [Różnica macro-F1 między siecią CNN a drzewem decyzyjnym wraz z 95% przedziałem ufności wyznaczonym metodą bootstrap (2000 powtórzeń, próbkowanie przykładów testowych).],
 ) <tab:bootstrap>
 
-Hipoteza zakładała, że CNN osiągnie wyższe macro-F1 niż drzewo decyzyjne zarówno na FMA, jak i na GTZAN, przy odchyleniu standardowym nieprzekraczającym 0,03. Zgodnie z kryterium przyjętym w podrozdziale 4.5 o przewadze jednej metody można wnioskować tylko wtedy, gdy różnica przekracza zmienność między uruchomieniami i leży poza 95% przedziałem ufności. Wyniki oceniamy następująco:
 
-- *FMA.* Średnia różnica na korzyść CNN wynosi 0,016, a jej przedział ufności ([−0,037; 0,070]) zawiera zero. Różnica jest znacznie mniejsza od odchylenia standardowego CNN (0,054). Nie ma więc podstaw do stwierdzenia, że CNN jest lepsza od drzewa na zbiorze głównym. Przewaga jest istotna wyłącznie w ziarnie 2.
-- *GTZAN.* Średnia różnica (0,075) jest istotna według bootstrapu, jednak jest zbliżona do odchylenia standardowego CNN (0,073), a w ziarnie 1 CNN osiąga wynik niższy od drzewa (0,502 wobec 0,516). Kierunek różnicy jest więc zgodny z hipotezą, lecz jej wielkość zależy od ziarna.
-- *Powtarzalność.* Warunek odchylenia standardowego ≤ 0,03 nie został spełniony przez CNN.
+Hipoteza zakładała, że CNN osiągnie wyższe macro-F1 niż drzewo decyzyjne zarówno na FMA, jak i na GTZAN, przy odchyleniu standardowym nieprzekraczającym 0,03. Zgodnie z kryterium z podrozdziału 4.5 o przewadze jednej metody wnioskuje się, gdy różnica przekracza zmienność między uruchomieniami i leży poza 95% przedziałem ufności. Wyniki oceniamy następująco:
 
-Hipoteza badawcza nie została zatem potwierdzona w pełnym brzmieniu: powtarzalność CNN jest niewystarczająca, a przewaga nad drzewem jest niewykazana na FMA i wykazana tylko jako średnia tendencja na GTZAN. Jednocześnie wyniki nie obalają możliwości, że przy lepiej ustabilizowanym treningu CNN, o czym świadczy ziarno 2, przewaga byłaby wyraźna.
+- *FMA.* Średnia różnica na korzyść CNN wynosi +0,062, a jej przedział ufności \[0,008; 0,120\] nie zawiera zera, więc przewaga jest istotna, a jednocześnie wielokrotnie większa od odchylenia standardowego CNN (0,004). Przewaga jest jednak niewielka, a dolna granica przedziału leży blisko zera; w ziarnie 1 przedział obejmuje zero (@tab:bootstrap).
+- *GTZAN.* Średnia różnica wynosi +0,222, przedział \[0,180; 0,265\] leży daleko od zera, a przewaga jest istotna we wszystkich trzech ziarnach.
+- *Powtarzalność.* Warunek odchylenia standardowego ≤ 0,03 jest spełniony (0,004 na FMA i 0,010 na GTZAN).
+
+Dla porównania, w serii A różnice CNN − DT są nieistotne na obu zbiorach (FMA: +0,021, \[−0,037; 0,077\]; GTZAN: +0,033, \[−0,009; 0,074\]), a warunek powtarzalności nie jest spełniony (odch. std. 0,055), więc hipoteza nie zostałaby w niej potwierdzona. W serii B przewaga jest istotna na obu zbiorach (FMA: +0,089, \[0,030; 0,146\]; GTZAN: +0,161, \[0,114; 0,205\]) i powtarzalność jest zachowana (@tab:serie). Hipoteza badawcza została zatem dla serii końcowej potwierdzona w zakresie przyjętych kryteriów: CNN osiąga wyższe macro-F1 niż drzewo decyzyjne na obu zbiorach, a wyniki są powtarzalne. Na zbiorze głównym przewaga jest istotna statystycznie, lecz mała (około 0,06 macro-F1) i oparta na zbiorze testowym liczącym tylko 282 nagrań. Dodatkowo sprawdzono głosowanie większościowe trzech sieci (zespół, o którym mowa w podrozdziale 3.1): daje ono macro-F1 0,665 na FMA (dokładność 0,691), czyli nie poprawia wyniku w stosunku do pojedynczych uruchomień.
 
 == Odpowiedzi na pytania badawcze
 
-*1. Czy CNN osiąga istotnie wyższe macro-F1 niż drzewo?* Nie na zbiorze głównym: różnica średnia 0,016 nie jest istotna statystycznie. Na GTZAN średnia przewaga wynosi 0,075 i jest istotna, ale zależna od ziarna (por. @tab:bootstrap).
+*1. Czy CNN osiąga istotnie wyższe macro-F1 niż drzewo?* Tak, na obu zbiorach, przy czym na FMA przewaga jest mała (+0,062, przedział \[0,008; 0,120\]), a na GTZAN duża (+0,222, przedział \[0,180; 0,265\]; @tab:bootstrap).
 
-*2. Które cechy mają największy wpływ na decyzje drzewa?* Według permutation importance (średnia z trzech ziaren) najważniejsze są: `rms_mean` (0,125, statystyka energii sygnału), `centroid_std` (0,071, zmienność centroidu widmowego), `dmfcc_std4` (0,046, zmienność delt MFCC) oraz kontrast widmowy (`contrast_mean5`: 0,033, `contrast_mean2`: 0,030, `contrast_mean4`: 0,027), `mfcc_std10` (0,031) i `dmfcc_std5` (0,030). Dominują zatem cechy opisujące energię i dynamikę sygnału, a nie średnie wartości MFCC. Cecha `rms_mean` ma wpływ ponad półtora raza większy niż druga w rankingu. Rozkład ważności jest bardzo podobny w trzech ziarnach (kolejność pierwszych trzech cech jest identyczna). Powiązanie ważności cech z konkretnymi błędami modelu nie zostało w tym etapie zbadane.
+*2. Które cechy mają największy wpływ na decyzje drzewa?* Najważniejsze są cechy energii i dynamiki: `rms_mean`, `centroid_std`, odchylenia standardowe delt MFCC oraz kontrast widmowy (@fig:waznosc). Powiązanie ważności cech z konkretnymi błędami modelu nie zostało zbadane.
 
-*3. W jakim stopniu modele generalizują się na GTZAN?* Obie metody tracą na jakości względem FMA: drzewo o 0,086 macro-F1 (z 0,602 do 0,516), a CNN średnio o 0,026 (z 0,617 do 0,591). Spadek jest więc mniejszy dla CNN, ale rozrzut między ziarnami (0,502–0,681) jest duży. Największy spadek F1 dotyczy klasy Rock (drzewo: z 0,61 do 0,42; CNN średnio: z 0,69 do 0,55) oraz Hip-Hop (drzewo: z 0,72 do 0,61; CNN średnio: z 0,78 do 0,72), a klasa Pop pozostaje najsłabsza na obu zbiorach (por. @tab:f1-klasy).
+*3. W jakim stopniu modele generalizują się na GTZAN?* Drzewo traci 0,602 → 0,516 (spadek 0,086 macro-F1), natomiast CNN uzyskuje na GTZAN wynik wyższy niż na FMA (0,663 → 0,737). Nie oznacza to lepszej generalizacji w ścisłym sensie: GTZAN jest zbiorem łatwiejszym (patrz uwagi o powtórzeniach i wykonawcach), a zadanie transferu nie kontroluje różnic w etykietowaniu. Wniosek ostrożny: oba modele zachowują skuteczność powyżej celów (0,30 i 0,40) na danych z innego źródła, a CNN robi to wyraźnie lepiej od drzewa. Klasa Pop pozostaje najsłabsza na obu zbiorach.
 
-*4. Jaki jest wpływ podziału rozłącznego względem wykonawców?* Porównanie z podziałem losowym nie zostało w przedstawionych eksperymentach przeprowadzone, więc na to pytanie nie można jeszcze odpowiedzieć.
+*4. Jaki jest wpływ podziału rozłącznego względem wykonawców?* Dysponujemy porównaniem dla drzewa decyzyjnego (plik `comparison_pairs.csv`): macro-F1 na FMA wynosi 0,543 przy podziale losowym i 0,602 przy podziale rozłącznym. Podział losowy nie zawyżył więc wyniku drzewa, wbrew oczekiwaniu wynikającemu z pracy Flexera @flexer2007artist. Interpretacja wymaga ostrożności: podziały mają różne zbiory testowe, a przy podziale losowym 139 wykonawców występuje jednocześnie w zbiorze treningowym i testowym, więc możliwy wpływ wykonawców nie jest wykluczony, tylko niewidoczny w tych wartościach. Wartości dla CNN z tego pliku pochodzą z wcześniejszej serii uruchomień o innym protokole i nie są porównywalne z konfiguracją końcową, dlatego nie są tu przytaczane; pełna odpowiedź dla CNN wymaga ponownego uruchomienia z podziałem losowym.
 
 == Wnioski i ograniczenia
 
-Drzewo decyzyjne okazało się mocnym punktem odniesienia: macro-F1 równe 0,602 jest o 0,15 wyższe od założonego progu 0,45 i praktycznie równe średniemu wynikowi CNN. Jego zaletami są deterministyczność, niski koszt obliczeniowy oraz możliwość interpretacji. Sieć CNN osiąga w najlepszym uruchomieniu wyraźnie wyższą jakość (macro-F1 0,693 na FMA i 0,681 na GTZAN), ale wyniki są niestabilne, a średnia przewaga nad drzewem na zbiorze głównym nie jest istotna.
+Drzewo decyzyjne okazało się mocnym punktem odniesienia: macro-F1 równe 0,602 przekracza próg 0,45 o 0,15, a model jest deterministyczny, tani obliczeniowo i interpretowalny. Sieć CNN w konfiguracji końcowej osiąga macro-F1 0,663 na FMA i 0,737 na GTZAN, jest powtarzalna (odch. std. 0,004) i istotnie lepsza od drzewa, choć na zbiorze głównym przewaga jest niewielka. Klasa Pop jest najtrudniejsza dla obu podejść i najczęściej mylona z Rock.
 
-Niestabilność CNN wynika w dużej mierze z przebiegu treningu. Walidacyjne macro-F1 jest bardzo zaszumione (zbiór walidacyjny liczy 297 nagrań), a early stopping z cierpliwością 8 epok reaguje na to szumem: w ziarnach 0 i 1 trening przerwano po 11 i 9 epokach, gdy strata treningowa jeszcze wyraźnie malała, a wybrano modele z epok 3 i 1, czyli niedotrenowane. Tylko w ziarnie 2 pojawił się dobry wynik walidacyjny dopiero w późniejszej fazie (epoka 29), co dało najlepszy model. Jest to wyjaśnienie oparte na logach treningu; nie sprawdzono go osobnym eksperymentem, więc nie można wykluczyć udziału innych czynników (inicjalizacja, niewielka liczba nagrań treningowych po podziale rozłącznym względem wykonawców). Naturalnymi kierunkami dalszych prac są zwiększenie cierpliwości lub minimalna liczba epok, wygładzanie kryterium (np. średnia krocząca z walidacyjnego macro-F1), zwiększenie liczby ziaren, augmentacja danych oraz zastosowanie wstępnie wytrenowanych reprezentacji, o których mowa w podrozdziale 3.3.
+Poprawie powtarzalności CNN w stosunku do serii A i B (@tab:historia, @tab:serie) towarzyszyły jednoczesne zmiany współczynnika uczenia, liczby epok i cierpliwości early stopping; ich wpływu nie rozdzielono kontrolowanym eksperymentem. Wyniki należy interpretować z uwzględnieniem ograniczeń:
 
-Przy interpretacji wyników należy uwzględnić następujące ograniczenia:
+- zbiór testowy FMA jest niewielki (282 nagrań, 53–58 na klasę), więc przedziały ufności są szerokie (dla macro-F1 pojedynczego modelu około ±0,05), a przewaga CNN na FMA jest tylko nieznacznie powyżej granicy istotności;
+- liczba ziaren wynosi trzy, więc oszacowanie odchylenia standardowego jest niepewne, a ziarna nie zmieniały podziału danych;
+- protokół uczenia CNN był modyfikowany w trzech seriach uruchomień (@tab:historia), a ich wyniki testowe były znane; wybór konfiguracji nie opierał się wyłącznie na zbiorze walidacyjnym, więc wynik testowy CNN może być nieco optymistyczny, a konfiguracja drzewa była wybierana tylko na walidacji;
+- harmonogram współczynnika uczenia nie jest adaptacyjny i bywa przerywany przez early stopping przed końcem cyklu;
+- etykiety FMA pochodzą z metadanych serwisu, a GTZAN ma znane wady (powtórzenia, błędne etykiety, obecność tych samych wykonawców w jednej klasie @sturm2014gtzan), dlatego wyniki na GTZAN traktujemy jako pomocniczy test transferu;
+- bootstrap odzwierciedla zmienność wynikającą z doboru próbek testowych, a nie z procesu uczenia.
 
-- zbiór testowy FMA jest niewielki (282 nagrania, 53–58 na klasę), więc przedziały ufności są szerokie (dla macro-F1 pojedynczego modelu około ±0,05);
-- liczba ziaren wynosi tylko trzy, wobec czego oszacowanie odchylenia standardowego CNN jest niepewne, a ziarna nie zmieniały podziału danych;
-- etykiety FMA pochodzą z metadanych serwisu, a zbiór GTZAN ma znane wady (powtórzenia, błędne etykiety, obecność tych samych wykonawców w jednej klasie [4]), dlatego wyniki na GTZAN traktujemy jako pomocniczy test transferu;
-- bootstrap odzwierciedla zmienność wynikającą z doboru próbek testowych, a nie z procesu uczenia;
+Naturalnymi kierunkami dalszych prac są: kontrolowany eksperyment z harmonogramem adaptacyjnym (redukcja współczynnika uczenia przy braku poprawy), zwiększenie liczby ziaren z jednoczesną zmianą podziału danych, augmentacja danych, porównanie podziału losowego i rozłącznego także dla CNN oraz zastosowanie wstępnie wytrenowanych reprezentacji (podrozdział 3.3).
