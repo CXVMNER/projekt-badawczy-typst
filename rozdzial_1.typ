@@ -1,2 +1,9 @@
 = Wstęp
-#lorem(300)
+
+Serwisy muzyczne i cyfrowe archiwa udostępniają zbiory nagrań zbyt duże, aby można je było wygodnie porządkować ręcznie. Gatunek muzyczny jest jedną z podstawowych etykiet używanych do przeszukiwania takich zbiorów i polecania utworów, dlatego jego automatyczne rozpoznawanie stanowi ważne zadanie z dziedziny wyszukiwania informacji muzycznej (ang. _Music Information Retrieval_). Jest to zadanie trudne: granice między gatunkami są nieostre, jeden utwór może łączyć kilka stylów, a etykiety w zbiorach danych bywają niejednoznaczne lub błędne.
+
+W badaniach nad tym problemem stosuje się dwa główne podejścia. W pierwszym z sygnału wyznacza się cechy akustyczne, takie jak współczynniki MFCC czy charakterystyki widmowe, które następnie klasyfikuje klasyczny algorytm uczenia maszynowego @tzanetakis2002. W drugim sieć neuronowa sama uczy się reprezentacji, najczęściej na podstawie mel-spektrogramu. Pierwsze podejście jest prostsze i łatwiejsze do interpretacji, drugie zwykle skuteczniejsze, ale bardziej kosztowne obliczeniowo i mniej przejrzyste.
+
+Celem projektu jest porównanie obu podejść w jednolitym protokole eksperymentalnym. Pierwsze reprezentuje drzewo decyzyjne korzystające z ręcznie wyznaczonych cech, drugie – konwolucyjna sieć neuronowa (CNN) analizująca mel-spektrogramy. Głównym źródłem danych jest zbiór FMA-medium @defferrard2017fma, a zbiór GTZAN, którego wady są dobrze udokumentowane @sturm2014gtzan, służy jedynie do sprawdzenia, jak modele radzą sobie z nagraniami z innego źródła. Podział danych jest rozłączny względem wykonawców, co ogranicza ryzyko zawyżenia wyników, a podstawową miarą oceny jest macro-F1.
+
+Badania prowadzono etapami. Najpierw porównano modele w zadaniu z pięcioma gatunkami, następnie zdiagnozowano i ograniczono niestabilność uczenia sieci CNN, a na końcu rozszerzono zadanie do 16 gatunków, powtórzono eksperymenty dla 10 ziaren losowości i odniesiono wyniki do nowszej pracy z literatury.

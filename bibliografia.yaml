@@ -212,3 +212,106 @@ dyrektywa_dsm:
   date: 2019
   url: https://eur-lex.europa.eu/eli/dir/2019/790/oj
   accessed: 2026-10-27
+
+ma2026ctgatenet:
+  type: Article
+  author:
+    - Yunyan Ma
+    - Zhenwu Ding
+    - Shuang Wan
+    - Hui Li
+    - Yuan Xu
+  title: Adaptive feature fusion gate and gated channel-spatial attention in CNN-Transformer models for music genre classification
+  date: 2026
+  url: https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0344606
+  parent:
+    type: Periodical
+    title: PLOS One
+    volume: 21
+    issue: 4
+  serial-number:
+    doi: 10.1371/journal.pone.0344606
+
+ioffe2015batchnorm:
+  type: Article
+  author:
+    - Sergey Ioffe
+    - Christian Szegedy
+  title: "Batch normalization: Accelerating deep network training by reducing internal covariate shift"
+  date: 2015
+  url: https://arxiv.org/abs/1502.03167
+  parent:
+    type: Proceedings
+    title: International Conference on Machine Learning (ICML)
+
+wu2021rethinking:
+  type: Article
+  author:
+    - Yuxin Wu
+    - Justin Johnson
+  title: "Rethinking \"Batch\" in BatchNorm"
+  date: 2021
+  url: https://arxiv.org/abs/2105.07576
+  note: "arXiv:2105.07576"
+
+ioffe2017renorm:
+  type: Article
+  author: Sergey Ioffe
+  title: "Batch renormalization: Towards reducing minibatch dependence in batch-normalized models"
+  date: 2017
+  url: https://arxiv.org/abs/1702.03275
+  parent:
+    type: Proceedings
+    title: Advances in Neural Information Processing Systems (NeurIPS)
+
+wu2018groupnorm:
+  type: Article
+  author:
+    - Yuxin Wu
+    - Kaiming He
+  title: Group normalization
+  date: 2018
+  url: https://arxiv.org/abs/1803.08494
+  parent:
+    type: Proceedings
+    title: European Conference on Computer Vision (ECCV)
+
+singh2019evalnorm:
+  type: Article
+  author:
+    - Saurabh Singh
+    - Abhinav Shrivastava
+  title: "EvalNorm: Estimating batch normalization statistics for evaluation"
+  date: 2019
+  url: https://arxiv.org/abs/1904.06031
+  parent:
+    type: Proceedings
+    title: IEEE/CVF International Conference on Computer Vision (ICCV)
+
+li2016adabn:
+  type: Article
+  author:
+    - Yanghao Li
+    - Naiyan Wang
+    - Jianping Shi
+    - Jiaying Liu
+    - Xiaodi Hou
+  title: Revisiting batch normalization for practical domain adaptation
+  date: 2016
+  url: https://arxiv.org/abs/1603.04779
+  note: "arXiv:1603.04779"
+
+izmailov2018swa:
+  type: Article
+  author:
+    - Pavel Izmailov
+    - Dmitrii Podoprikhin
+    - Timur Garipov
+    - Dmitry Vetrov
+    - Andrew Gordon Wilson
+  title: Averaging weights leads to wider optima and better generalization
+  date: 2018
+  url: https://arxiv.org/abs/1803.05407
+  parent:
+    type: Proceedings
+    title: Conference on Uncertainty in Artificial Intelligence (UAI)

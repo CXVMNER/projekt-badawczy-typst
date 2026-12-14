@@ -25,6 +25,8 @@
 #include "rozdzial_6.typ"
 #include "rozdzial_7.typ"
 #include "rozdzial_8.typ"
+#include "rozdzial_9.typ"
+#include "rozdzial_10.typ"
 
 #bibliografia()
 
