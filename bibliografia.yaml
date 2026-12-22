@@ -315,3 +315,18 @@ izmailov2018swa:
   parent:
     type: Proceedings
     title: Conference on Uncertainty in Artificial Intelligence (UAI)
+
+li2023mert:
+  type: Article
+  author:
+    - Yizhi Li
+    - Ruibin Yuan
+    - Ge Zhang
+    - others
+  title: "MERT: Acoustic music understanding model with large-scale self-supervised training"
+  date: 2024
+  url: https://arxiv.org/abs/2306.00107
+  parent:
+    type: Proceedings
+    title: International Conference on Learning Representations (ICLR)
+  note: "arXiv:2306.00107, ICLR 2024"
